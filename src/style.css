@@ -573,6 +573,11 @@ button.col { background: none; border: 0; padding: 0; color: inherit; font: inhe
 .stepper .btn { font-size: 24px; width: 64px; }
 .chip-btn { padding: 10px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card-2); color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
 .chip-btn.on { background: rgba(255, 107, 44, 0.18); border-color: var(--accent); color: var(--accent-2); }
+.custom-interval { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.custom-interval label { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--accent); border-radius: 14px; padding: 4px 14px 4px 4px; }
+.custom-interval input { width: 100%; border: 0; background: none; font-size: 26px; font-weight: 800; text-align: center; padding: 8px 0; color: var(--text); }
+.custom-interval input:focus { outline: none; }
+.custom-interval span { color: var(--muted); font-weight: 700; }
 .timer-summary { text-align: center; font-size: 18px; color: var(--muted); }
 .timer-summary b { color: var(--text); }
 .big-btn { font-size: 20px; padding: 18px; width: 100%; }

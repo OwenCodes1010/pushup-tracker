@@ -2,6 +2,10 @@
 import { beep, burst, haptic, cannons, sfx } from './fx.js';
 
 const INTERVALS = [[30, '30s'], [45, '45s'], [60, '1 min'], [90, '90s'], [120, '2 min']];
+const MIN_INTERVAL = 10;
+const MAX_INTERVAL = 3600;
+
+const intervalLabel = (s) => (s < 60 ? `${s}s` : s % 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s / 60} min`);
 
 export function openTimer({ settings, onSave, onPrefs }) {
   const prefs = { ...settings.timer };
@@ -18,6 +22,7 @@ export function openTimer({ settings, onSave, onPrefs }) {
   let lastTick = -1;
   const missed = new Set();
   let wakeLock = null;
+  let customOpen = !INTERVALS.some(([v]) => v === prefs.interval);
 
   const say = (text) => {
     if (!settings.voice || !('speechSynthesis' in window)) return;
@@ -27,9 +32,10 @@ export function openTimer({ settings, onSave, onPrefs }) {
     speechSynthesis.speak(u);
   };
 
+  const summary = () => `<b>${(prefs.reps * prefs.rounds).toLocaleString()}</b> pushups in about <b>${Math.max(1, Math.round((prefs.interval * prefs.rounds) / 60))} min</b>`;
+
   function setup() {
-    const total = prefs.reps * prefs.rounds;
-    const minutes = Math.round((prefs.interval * prefs.rounds) / 60);
+    const custom = !INTERVALS.some(([v]) => v === prefs.interval);
     root.innerHTML = `
       <div class="timer-top"><button class="icon-btn" data-t="close" aria-label="Close">✕</button><span class="chip">Interval workout</span><span style="width:44px"></span></div>
       <div class="timer-setup">
@@ -39,13 +45,19 @@ export function openTimer({ settings, onSave, onPrefs }) {
         </div>
         <div class="stepper-row">
           <div class="field-label">Every</div>
-          <div class="chips">${INTERVALS.map(([v, l]) => `<button class="chip-btn ${prefs.interval === v ? 'on' : ''}" data-t="interval" data-v="${v}">${l}</button>`).join('')}</div>
+          <div class="chips">${INTERVALS.map(([v, l]) => `<button class="chip-btn ${prefs.interval === v && !customOpen ? 'on' : ''}" data-t="interval" data-v="${v}">${l}</button>`).join('')}
+            <button class="chip-btn ${customOpen ? 'on' : ''}" data-t="custom">${custom ? intervalLabel(prefs.interval) : 'Custom'}</button></div>
+          ${customOpen ? `
+            <div class="custom-interval">
+              <label><input type="number" inputmode="numeric" min="0" max="60" data-ci="m" value="${Math.floor(prefs.interval / 60)}" /><span>min</span></label>
+              <label><input type="number" inputmode="numeric" min="0" max="59" data-ci="s" value="${prefs.interval % 60}" /><span>sec</span></label>
+            </div>` : ''}
         </div>
         <div class="stepper-row">
           <div class="field-label">Rounds</div>
           <div class="stepper"><button class="btn small" data-t="rounds-">−</button><b>${prefs.rounds}</b><button class="btn small" data-t="rounds+">+</button></div>
         </div>
-        <div class="timer-summary"><b>${total.toLocaleString()}</b> pushups in about <b>${minutes} min</b></div>
+        <div class="timer-summary" data-el="summary">${summary()}</div>
         <button class="btn primary big-btn" data-t="start">Start</button>
         <div class="muted small center">Do your reps when the timer says GO, then rest until the next round.</div>
       </div>`;
@@ -169,8 +181,12 @@ export function openTimer({ settings, onSave, onPrefs }) {
     if (t === 'reps+') prefs.reps = clamp(prefs.reps + (prefs.reps >= 20 ? 5 : 1), 1, 200);
     if (t === 'rounds-') prefs.rounds = clamp(prefs.rounds - 1, 1, 60);
     if (t === 'rounds+') prefs.rounds = clamp(prefs.rounds + 1, 1, 60);
-    if (t === 'interval') prefs.interval = Number(ev.target.closest('[data-v]').dataset.v);
-    if (['reps-', 'reps+', 'rounds-', 'rounds+', 'interval'].includes(t)) {
+    if (t === 'interval') {
+      prefs.interval = Number(ev.target.closest('[data-v]').dataset.v);
+      customOpen = false;
+    }
+    if (t === 'custom') customOpen = true;
+    if (['reps-', 'reps+', 'rounds-', 'rounds+', 'interval', 'custom'].includes(t)) {
       sfx('pop', 5);
       setup();
     }
@@ -201,6 +217,16 @@ export function openTimer({ settings, onSave, onPrefs }) {
       onSave(total, prefs.reps);
     }
     if (t === 'discard') close();
+  });
+
+  // Custom interval: update in place so the inputs keep focus while typing.
+  root.addEventListener('input', (ev) => {
+    if (!ev.target.dataset.ci) return;
+    const m = Number(root.querySelector('[data-ci="m"]').value) || 0;
+    const s = Number(root.querySelector('[data-ci="s"]').value) || 0;
+    prefs.interval = Math.max(MIN_INTERVAL, Math.min(MAX_INTERVAL, Math.round(m * 60 + s)));
+    root.querySelector('[data-el="summary"]').innerHTML = summary();
+    root.querySelector('[data-t="custom"]').textContent = intervalLabel(prefs.interval);
   });
 
   setup();
