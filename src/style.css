@@ -44,7 +44,7 @@ b { color: var(--text); }
   gap: 14px;
 }
 
-.top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 4px 2px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 2px; }
 .section-title { margin: 8px 2px -4px; }
 
 .card {
@@ -87,7 +87,7 @@ b { color: var(--text); }
 .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke-width: 14; }
 .ring-bg { stroke: var(--card-2); }
-.ring-fg { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset 0.5s ease; }
+.ring-fg { stroke: url(#ringGrad); stroke-linecap: round; transition: stroke-dashoffset 0.9s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.4s; }
 .ring.done .ring-fg { stroke: var(--ok); }
 .ring-label { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .ring-value { font-size: 56px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
@@ -261,3 +261,160 @@ input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
 }
 .cam-bottom .primary { flex: 1; font-size: 18px; }
+
+/* ---------- Motion & effects ---------- */
+
+/* Screen entrance: children rise in, staggered */
+.view.enter > * { animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.view.enter > :nth-child(2) { animation-delay: 0.05s; }
+.view.enter > :nth-child(3) { animation-delay: 0.1s; }
+.view.enter > :nth-child(4) { animation-delay: 0.15s; }
+.view.enter > :nth-child(5) { animation-delay: 0.2s; }
+.view.enter > :nth-child(6) { animation-delay: 0.25s; }
+.view.enter > :nth-child(n + 7) { animation-delay: 0.3s; }
+@keyframes rise { from { opacity: 0; transform: translateY(18px); } }
+
+/* Ring: soft glow, bump on log, pulse when the daily goal is done */
+.ring-glow {
+  position: absolute; inset: 12%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 107, 44, 0.28), transparent 70%);
+  filter: blur(18px);
+  transition: background 0.4s;
+}
+.ring.done .ring-glow { background: radial-gradient(circle, rgba(52, 211, 153, 0.35), transparent 70%); animation: glow 2.4s ease-in-out infinite; }
+@keyframes glow { 50% { transform: scale(1.15); opacity: 0.7; } }
+.ring.bump { animation: bump 0.45s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes bump { 40% { transform: scale(1.06); } }
+.ring.bump .ring-value { animation: valuePop 0.45s ease; }
+@keyframes valuePop { 40% { color: var(--accent-2); } }
+.ring.done .ring-value { color: var(--ok); }
+.ring svg { position: relative; }
+
+/* Streak flame */
+.streak {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 999px;
+  background: rgba(255, 107, 44, 0.14);
+  color: var(--accent-2);
+  font-weight: 800; font-size: 18px;
+}
+.streak .flame { display: inline-block; animation: flicker 1.6s ease-in-out infinite; transform-origin: 50% 90%; }
+.streak.hot { background: linear-gradient(135deg, rgba(255, 107, 44, 0.3), rgba(255, 209, 102, 0.2)); box-shadow: 0 0 20px rgba(255, 107, 44, 0.35); }
+@keyframes flicker {
+  0%, 100% { transform: rotate(-4deg) scale(1); }
+  30% { transform: rotate(3deg) scale(1.1); }
+  60% { transform: rotate(-2deg) scale(0.96); }
+}
+
+/* Progress bars: grow + shimmer */
+.bar > div { position: relative; overflow: hidden; transition: width 1s cubic-bezier(0.22, 1, 0.36, 1); }
+.bar > div::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.45) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: shimmer 2.8s ease-in-out infinite 1s;
+}
+@keyframes shimmer { 60%, 100% { transform: translateX(100%); } }
+
+/* Quick buttons: glow on press, punch on hit */
+.quick-btn { position: relative; overflow: hidden; }
+.quick-btn:active { background: rgba(255, 107, 44, 0.25); border-color: var(--accent); box-shadow: 0 0 24px rgba(255, 107, 44, 0.35); }
+.quick-btn.hit { animation: hit 0.4s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@keyframes hit {
+  0% { transform: scale(0.9); background: rgba(255, 107, 44, 0.4); border-color: var(--accent); }
+  60% { transform: scale(1.06); }
+}
+.cam-btn { position: relative; overflow: hidden; }
+.cam-btn::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: shimmer 4s ease-in-out infinite 2s;
+}
+
+/* Chart bars grow from the floor */
+.col-bar { transform-origin: bottom; animation: grow 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(var(--i, 0) * 35ms + 0.15s); }
+@keyframes grow { from { transform: scaleY(0); } }
+
+/* Tabs */
+.tab svg { transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.tab.active svg { transform: translateY(-2px) scale(1.12); }
+
+/* Shake for invalid input */
+.fx-shake { animation: shakeX 0.4s; }
+@keyframes shakeX { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
+
+/* Confetti canvas, floating numbers, screen flash */
+.fx-canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 60; }
+.fx-float {
+  position: fixed; z-index: 61; pointer-events: none;
+  font-size: 28px; font-weight: 900; color: var(--accent-2);
+  text-shadow: 0 2px 14px rgba(255, 107, 44, 0.6);
+  transform: translate(-50%, -50%);
+  animation: floatUp 1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.fx-float.big { font-size: 42px; color: #ffd166; }
+@keyframes floatUp {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+  20% { opacity: 1; transform: translate(-50%, -80%) scale(1.15); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--drift, 0px)), -260%) scale(1); }
+}
+.fx-flash { position: fixed; inset: 0; z-index: 55; pointer-events: none; animation: flashOut 0.45s ease-out forwards; }
+@keyframes flashOut { from { opacity: 1; } to { opacity: 0; } }
+
+/* Celebration popup */
+.celebrate {
+  position: fixed; inset: 0; z-index: 70;
+  display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 107, 44, 0.25), rgba(0, 0, 0, 0.75) 70%);
+  animation: fadeIn 0.25s ease both;
+}
+.celebrate.out { animation: fadeOut 0.25s ease forwards; }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes fadeOut { to { opacity: 0; } }
+.celebrate-card {
+  position: relative; overflow: hidden;
+  width: 100%; max-width: 340px;
+  background: linear-gradient(160deg, #22262f, #15181e);
+  border: 1px solid rgba(255, 154, 60, 0.4);
+  border-radius: 28px;
+  padding: 28px 22px 22px;
+  text-align: center;
+  display: flex; flex-direction: column; gap: 8px;
+  box-shadow: 0 20px 60px rgba(255, 107, 44, 0.3);
+  animation: popIn 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.celebrate-card::before {
+  content: ''; position: absolute; inset: -50%;
+  background: conic-gradient(from 0deg, transparent, rgba(255, 154, 60, 0.15), transparent 30%);
+  animation: spin 4s linear infinite;
+  pointer-events: none;
+}
+.celebrate-card > * { position: relative; }
+.celebrate-card .btn { margin-top: 10px; }
+.celebrate-icon { font-size: 72px; line-height: 1; animation: iconBounce 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) 0.15s both; }
+.celebrate-title { font-size: 28px; font-weight: 900; letter-spacing: -0.02em; }
+.celebrate.big .celebrate-title {
+  background: linear-gradient(90deg, #ffd166, var(--accent-2), var(--accent), #ffd166);
+  background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: gradientMove 2.5s linear infinite;
+}
+.celebrate-sub { color: var(--muted); font-size: 16px; }
+@keyframes popIn { from { opacity: 0; transform: scale(0.6) translateY(30px); } }
+@keyframes iconBounce {
+  0% { transform: scale(0) rotate(-30deg); }
+  60% { transform: scale(1.25) rotate(10deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes gradientMove { to { background-position: 300% 0; } }
+
+/* Camera: count glows while tracking */
+.cam-count { transition: color 0.2s; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+}

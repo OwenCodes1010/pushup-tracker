@@ -18,6 +18,7 @@ function defaults() {
       dailyGoal: 0, // 0 = auto from goal
       voice: true,
       beep: true,
+      sfx: true,
     },
     onboarded: false,
   };

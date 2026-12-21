@@ -1,11 +1,16 @@
 import './style.css';
 import { store } from './store.js';
 import { dateKey, pace, streak, bestDay, lastNDays, dailyGoalOf, autoDailyGoal, totalsByDay } from './stats.js';
+import { burst, floatText, sfx, haptic, celebrate, countUp, shake, setFx } from './fx.js';
 
 const app = document.getElementById('app');
 let tab = 'today';
 let installPrompt = null;
 let toastTimer = 0;
+// Animation state carried across re-renders so numbers and bars animate from where they were.
+let ringShown = 0;
+let enterAnim = true;
+const barShown = {};
 
 const ICONS = {
   today: '<svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></svg>',
@@ -30,21 +35,35 @@ function fmtTime(iso) {
 
 // ---------- Views ----------
 
+// Renders at the previously shown value; render() then animates to `value`.
 function ring(value, goal) {
   const r = 88;
   const c = 2 * Math.PI * r;
-  const pct = goal > 0 ? Math.min(1, value / goal) : 0;
+  const pctOf = (v) => (goal > 0 ? Math.min(1, v / goal) : 0);
+  const pct = pctOf(value);
+  const wasDone = pctOf(ringShown) >= 1;
   return `
-    <div class="ring ${pct >= 1 ? 'done' : ''}">
+    <div class="ring ${wasDone ? 'done' : ''}" data-value="${value}" data-done="${pct >= 1}">
+      <div class="ring-glow"></div>
       <svg viewBox="0 0 200 200">
+        <defs><linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="#ffd166"/></linearGradient></defs>
         <circle cx="100" cy="100" r="${r}" class="ring-bg"/>
-        <circle cx="100" cy="100" r="${r}" class="ring-fg" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct)}"/>
+        <circle cx="100" cy="100" r="${r}" class="ring-fg" stroke-dasharray="${c}"
+          stroke-dashoffset="${c * (1 - pctOf(ringShown))}" data-to="${c * (1 - pct)}"/>
       </svg>
       <div class="ring-label">
-        <div class="ring-value">${fmt(value)}</div>
+        <div class="ring-value">${fmt(ringShown)}</div>
         <div class="ring-sub">of ${fmt(goal)} today</div>
       </div>
     </div>`;
+}
+
+// Goal progress bar with a pace marker. Animates from its last shown width.
+function bar(key, p) {
+  const from = barShown[key] ?? 0;
+  return `<div class="bar"><div data-bar="${key}" data-to="${p.percent}" style="width:${from}%"></div>
+    <i style="left:${Math.min(100, (p.expectedByTonight / p.target) * 100)}%"></i></div>`;
 }
 
 function paceCard(p, goal) {
@@ -65,7 +84,7 @@ function paceCard(p, goal) {
         <span class="muted small">Day ${p.dayIndex} of ${p.totalDays}</span></div>
       <div class="pace-line">${todayLine}</div>
       <div class="muted">Need <b>${fmt(p.neededPerDay)}/day</b> to hit ${fmt(p.target)} by ${fmtDate(goal.endDate)}</div>
-      <div class="bar"><div style="width:${p.percent}%"></div><i style="left:${Math.min(100, (p.expectedByTonight / p.target) * 100)}%"></i></div>
+      ${bar('pace', p)}
       <div class="bar-legend"><span>${fmt(p.done)} done</span><span>${p.percent.toFixed(1)}%</span></div>
     </section>`;
 }
@@ -76,10 +95,14 @@ function todayView(state) {
   const p = pace(entries, settings.goal, today);
   const daily = dailyGoalOf(settings);
   const todays = entries.filter((e) => e.date === today).slice().reverse();
+  const days = streak(entries, daily, today);
   return `
     <header class="top">
-      <h1>Today</h1>
-      <span class="muted">${fmtDate(today, { weekday: 'long', month: 'short', day: 'numeric' })}</span>
+      <div>
+        <h1>Today</h1>
+        <span class="muted">${fmtDate(today, { weekday: 'long', month: 'short', day: 'numeric' })}</span>
+      </div>
+      ${days > 0 ? `<span class="streak ${days >= 7 ? 'hot' : ''}"><span class="flame">🔥</span>${days}</span>` : ''}
     </header>
     ${ring(p.todayCount, daily)}
     ${paceCard(p, settings.goal)}
@@ -119,8 +142,8 @@ function statsView(state) {
     <section class="card">
       <div class="muted small">Goal: ${fmt(p.target)} by ${fmtDate(settings.goal.endDate)}</div>
       <div class="pace-big">${fmt(p.done)} <span class="muted">/ ${fmt(p.target)}</span></div>
-      <div class="bar"><div style="width:${p.percent}%"></div><i style="left:${Math.min(100, (p.expectedByTonight / p.target) * 100)}%"></i></div>
-      <div class="bar-legend"><span>${p.percent.toFixed(1)}% · ${fmt(p.remaining)} to go</span><span>${p.daysLeftInclToday} days left</span></div>
+      ${bar('goal', p)}
+      <div class="bar-legend"><span>${p.percent.toFixed(1)}% ·${fmt(p.remaining)} to go</span><span>${p.daysLeftInclToday} days left</span></div>
       <div class="muted small">At your current pace you'll finish with about <b>${fmt(p.projected)}</b>.</div>
     </section>
     <section class="tiles">
@@ -132,8 +155,8 @@ function statsView(state) {
     <section class="card">
       <h2>Last 14 days</h2>
       <div class="chart" style="--goal:${daily / maxBar}">
-        ${days.map((d) => `
-          <div class="col ${d.count >= daily ? 'hit' : ''} ${d.date === today ? 'now' : ''}" title="${fmtDate(d.date)}: ${d.count}">
+        ${days.map((d, i) => `
+          <div class="col ${d.count >= daily ? 'hit' : ''} ${d.date === today ? 'now' : ''}" style="--i:${i}" title="${fmtDate(d.date)}: ${d.count}">
             <div class="col-bar" style="height:${(d.count / maxBar) * 100}%"><span class="col-v">${d.count || ''}</span></div>
             <span class="col-l">${fmtDate(d.date, { weekday: 'narrow' })}</span>
           </div>`).join('')}
@@ -175,10 +198,11 @@ function settingsView(state) {
     <header class="top"><h1>Settings</h1></header>
     <h2 class="section-title">Goal</h2>
     ${goalForm(settings, 'Save goal')}
-    <h2 class="section-title">Camera counter</h2>
+    <h2 class="section-title">Sound & effects</h2>
     <section class="card">
-      <label class="toggle"><span>Say rep count out loud</span><input type="checkbox" data-setting="voice" ${settings.voice ? 'checked' : ''} /></label>
-      <label class="toggle"><span>Beep on each rep</span><input type="checkbox" data-setting="beep" ${settings.beep ? 'checked' : ''} /></label>
+      <label class="toggle"><span>Sound effects</span><input type="checkbox" data-setting="sfx" ${settings.sfx ? 'checked' : ''} /></label>
+      <label class="toggle"><span>Camera: say rep count out loud</span><input type="checkbox" data-setting="voice" ${settings.voice ? 'checked' : ''} /></label>
+      <label class="toggle"><span>Camera: beep on each rep</span><input type="checkbox" data-setting="beep" ${settings.beep ? 'checked' : ''} /></label>
     </section>
     ${standalone ? '' : `
       <h2 class="section-title">Install</h2>
@@ -209,17 +233,45 @@ function onboardingView(state) {
 
 function render() {
   const state = store.get();
+  setFx({ sound: state.settings.sfx });
   if (!state.onboarded) {
-    app.innerHTML = `<main class="view">${onboardingView(state)}</main>`;
+    app.innerHTML = `<main class="view enter">${onboardingView(state)}</main>`;
     return;
   }
   const view = tab === 'stats' ? statsView(state) : tab === 'settings' ? settingsView(state) : todayView(state);
   app.innerHTML = `
-    <main class="view">${view}</main>
+    <main class="view ${enterAnim ? 'enter' : ''}">${view}</main>
     <nav class="tabs">
       ${[['today', 'Today'], ['stats', 'Progress'], ['settings', 'Settings']].map(([id, label]) => `
         <button class="tab ${tab === id ? 'active' : ''}" data-tab="${id}">${ICONS[id]}<span>${label}</span></button>`).join('')}
     </nav>`;
+  enterAnim = false;
+  animateIn();
+}
+
+// Moves the ring and bars from their last shown values to the new ones.
+function animateIn() {
+  const ringEl = app.querySelector('.ring');
+  if (ringEl) {
+    const to = Number(ringEl.dataset.value);
+    const fg = ringEl.querySelector('.ring-fg');
+    const from = ringShown;
+    ringShown = to;
+    countUp(ringEl.querySelector('.ring-value'), from, to);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      fg.style.strokeDashoffset = fg.dataset.to;
+      ringEl.classList.toggle('done', ringEl.dataset.done === 'true');
+      if (to > from && from > 0) {
+        ringEl.classList.remove('bump');
+        void ringEl.offsetWidth;
+        ringEl.classList.add('bump');
+      }
+    }));
+  }
+  for (const el of app.querySelectorAll('[data-bar]')) {
+    barShown[el.dataset.bar] = Number(el.dataset.to);
+    requestAnimationFrame(() => requestAnimationFrame(() => { el.style.width = `${el.dataset.to}%`; }));
+  }
 }
 
 // ---------- UI helpers ----------
@@ -254,10 +306,67 @@ function confirmSheet(message, okLabel) {
   });
 }
 
-function logged(entry) {
+function snapshot() {
+  const { entries, settings } = store.get();
+  const today = dateKey();
+  const byDay = totalsByDay(entries);
+  let bestBeforeToday = 0;
+  for (const [d, n] of byDay) if (d !== today && n > bestBeforeToday) bestBeforeToday = n;
+  return {
+    today: byDay.get(today) || 0,
+    all: entries.reduce((s, e) => s + e.count, 0),
+    goal: pace(entries, settings.goal, today),
+    daily: dailyGoalOf(settings),
+    bestBeforeToday,
+  };
+}
+
+// Center of an element (or the ring) in viewport coords, for effects.
+function originOf(el) {
+  const r = (el || app.querySelector('.ring') || app).getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+// Logs reps and plays feedback, scaled to what was achieved.
+function logReps(count, source, origin) {
+  const before = snapshot();
+  const entry = store.addReps(count, source);
   if (!entry) return;
-  navigator.vibrate?.(15);
-  toast(`+${fmt(entry.count)} logged`, { label: 'Undo', run: () => store.removeEntry(entry.id) });
+  const after = snapshot();
+  const { x, y } = origin || originOf();
+  if (source === 'quick') app.querySelector(`[data-act="add"][data-n="${count}"]`)?.classList.add('hit');
+
+  floatText(`+${fmt(count)}`, x, y - 20, count >= 50 ? 'big' : '');
+  burst(x, y, { count: Math.min(60, 10 + Math.round(count / 2)), power: 5 + Math.min(6, count / 20) });
+  sfx('pop', count);
+  haptic(count >= 50 ? [15, 30, 25] : 12);
+  toast(`+${fmt(count)} logged`, {
+    label: 'Undo',
+    run: () => {
+      store.removeEntry(entry.id);
+      sfx('undo');
+    },
+  });
+
+  // Biggest achievement wins; one popup at a time.
+  const g0 = before.goal;
+  const g1 = after.goal;
+  const quarter = (p) => Math.floor(p / 25);
+  setTimeout(() => {
+    if (g1.started && g0.done < g1.target && g1.done >= g1.target) {
+      celebrate({ icon: '🏆', title: 'GOAL COMPLETE', subtitle: `${fmt(g1.target)} pushups. Legend.`, level: 'big' });
+    } else if (Math.floor(before.all / 1000) < Math.floor(after.all / 1000)) {
+      celebrate({ icon: '🎉', title: `${fmt(Math.floor(after.all / 1000) * 1000)} pushups`, subtitle: 'All-time milestone unlocked', level: 'big' });
+    } else if (g1.started && quarter(g1.percent) > quarter(g0.percent) && quarter(g1.percent) < 4) {
+      const q = quarter(g1.percent);
+      celebrate({ icon: q === 2 ? '⛰️' : '🚀', title: q === 2 ? 'Halfway there!' : `${q * 25}% of your goal`, subtitle: `${fmt(g1.remaining)} to go`, level: 'big' });
+    } else if (before.today < after.daily && after.today >= after.daily) {
+      const days = streak(store.get().entries, after.daily);
+      celebrate({ icon: '🔥', title: 'Daily goal smashed!', subtitle: days > 1 ? `${days} day streak` : 'Come back tomorrow to start a streak' });
+    } else if (before.bestBeforeToday > 0 && before.today <= before.bestBeforeToday && after.today > before.bestBeforeToday) {
+      celebrate({ icon: '💪', title: 'New personal best!', subtitle: `${fmt(after.today)} in one day`, sound: 'pb' });
+    }
+  }, 250);
 }
 
 // ---------- Events ----------
@@ -265,7 +374,11 @@ function logged(entry) {
 app.addEventListener('click', async (ev) => {
   const tabBtn = ev.target.closest('[data-tab]');
   if (tabBtn) {
+    if (tabBtn.dataset.tab === tab) return;
+    if (tab === 'today') ringShown = 0; // refill the ring when coming back
     tab = tabBtn.dataset.tab;
+    enterAnim = true;
+    haptic(6);
     render();
     window.scrollTo(0, 0);
     return;
@@ -274,17 +387,23 @@ app.addEventListener('click', async (ev) => {
   if (!el) return;
   const act = el.dataset.act;
 
-  if (act === 'add') logged(store.addReps(Number(el.dataset.n), 'quick'));
+  if (act === 'add') logReps(Number(el.dataset.n), 'quick', originOf(el));
   if (act === 'undo') {
     const removed = store.undoLast();
-    if (removed) toast(`Removed ${fmt(removed.count)}`);
+    if (removed) {
+      sfx('undo');
+      toast(`Removed ${fmt(removed.count)}`);
+    }
   }
-  if (act === 'del') store.removeEntry(el.dataset.id);
+  if (act === 'del') {
+    sfx('undo');
+    store.removeEntry(el.dataset.id);
+  }
   if (act === 'camera') {
     el.disabled = true;
     try {
       const { openCamera } = await import('./camera.js');
-      openCamera({ settings: store.get().settings, onSave: (n) => logged(store.addReps(n, 'camera')) });
+      openCamera({ settings: store.get().settings, onSave: (n) => logReps(n, 'camera') });
     } catch {
       toast('Could not load the camera counter. Check your connection.');
     } finally {
@@ -317,8 +436,13 @@ app.addEventListener('submit', (ev) => {
   const data = new FormData(form);
   if (form.dataset.form === 'custom') {
     const n = Math.round(Number(data.get('n')));
-    if (n > 0 && n <= 2000) logged(store.addReps(n, 'custom'));
-    else toast('Enter a number from 1 to 2000');
+    if (n > 0 && n <= 2000) {
+      logReps(n, 'custom', originOf(form.querySelector('button')));
+    } else {
+      shake(form);
+      haptic([20, 40, 20]);
+      toast('Enter a number from 1 to 2000');
+    }
     return;
   }
   if (form.dataset.form === 'goal') {
@@ -326,13 +450,20 @@ app.addEventListener('submit', (ev) => {
     const startDate = data.get('startDate');
     const endDate = data.get('endDate');
     if (!(target > 0) || !startDate || !endDate || endDate < startDate) {
+      shake(form);
       toast('End date must be after the start date');
       return;
     }
     const first = !store.get().onboarded;
     store.updateSettings({ goal: { target, startDate, endDate }, dailyGoal: Math.max(0, Math.round(Number(data.get('dailyGoal')) || 0)) });
-    if (first) store.setOnboarded();
-    else toast('Goal saved');
+    if (first) {
+      enterAnim = true;
+      store.setOnboarded();
+      celebrate({ icon: '💥', title: "Let's get it!", subtitle: `${fmt(target)} pushups. Day one starts now.` });
+    } else {
+      sfx('pop', 20);
+      toast('Goal saved');
+    }
   }
 });
 

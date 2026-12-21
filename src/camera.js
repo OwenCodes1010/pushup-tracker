@@ -1,6 +1,7 @@
 // Camera rep counting. Lazy-loaded so the main app stays small.
 import { PoseLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import { RepCounter } from './counter.js';
+import { burst, flash, haptic } from './fx.js';
 
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [24, 26], [25, 27], [26, 28]];
 const JOINTS = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
@@ -169,6 +170,12 @@ export function openCamera({ settings, onSave }) {
         el.classList.remove('pop');
         void el.offsetWidth;
         el.classList.add('pop');
+        // Every 10th rep gets a bigger party.
+        const r = el.getBoundingClientRect();
+        const tenth = total() > 0 && total() % 10 === 0;
+        burst(r.left + r.width / 2, r.top + r.height / 2, tenth ? { count: 70, power: 12 } : { count: 18, power: 6 });
+        flash(tenth ? 'rgba(255, 154, 60, 0.45)' : undefined);
+        haptic(tenth ? [30, 40, 60] : 15);
       }
     }
     raf = requestAnimationFrame(() => loop(landmarker));
