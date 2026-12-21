@@ -1,6 +1,7 @@
 import './style.css';
 import { store } from './store.js';
-import { dateKey, pace, streak, bestDay, lastNDays, dailyGoalOf, autoDailyGoal, totalsByDay } from './stats.js';
+import { dateKey, daysBetween, pace, streak, bestDay, lastNDays, dailyGoalOf, autoDailyGoal, totalsByDay } from './stats.js';
+import { track } from './analytics.js';
 
 const app = document.getElementById('app');
 let tab = 'today';
@@ -254,8 +255,17 @@ function confirmSheet(message, okLabel) {
   });
 }
 
+function todayTotal() {
+  const today = dateKey();
+  return store.get().entries.reduce((s, e) => s + (e.date === today ? e.count : 0), 0);
+}
+
 function logged(entry) {
   if (!entry) return;
+  track('reps_logged', { count: entry.count, source: entry.source });
+  const daily = dailyGoalOf(store.get().settings);
+  const after = todayTotal();
+  if (after >= daily && after - entry.count < daily) track('daily_goal_hit', { count: after, daily_goal: daily });
   navigator.vibrate?.(15);
   toast(`+${fmt(entry.count)} logged`, { label: 'Undo', run: () => store.removeEntry(entry.id) });
 }
@@ -266,6 +276,7 @@ app.addEventListener('click', async (ev) => {
   const tabBtn = ev.target.closest('[data-tab]');
   if (tabBtn) {
     tab = tabBtn.dataset.tab;
+    track('tab_view', { tab });
     render();
     window.scrollTo(0, 0);
     return;
@@ -277,10 +288,18 @@ app.addEventListener('click', async (ev) => {
   if (act === 'add') logged(store.addReps(Number(el.dataset.n), 'quick'));
   if (act === 'undo') {
     const removed = store.undoLast();
-    if (removed) toast(`Removed ${fmt(removed.count)}`);
+    if (removed) {
+      track('reps_removed', { count: removed.count, source: removed.source });
+      toast(`Removed ${fmt(removed.count)}`);
+    }
   }
-  if (act === 'del') store.removeEntry(el.dataset.id);
+  if (act === 'del') {
+    const entry = store.get().entries.find((e) => e.id === el.dataset.id);
+    if (entry) track('reps_removed', { count: entry.count, source: entry.source });
+    store.removeEntry(el.dataset.id);
+  }
   if (act === 'camera') {
+    track('camera_open');
     el.disabled = true;
     try {
       const { openCamera } = await import('./camera.js');
@@ -293,7 +312,8 @@ app.addEventListener('click', async (ev) => {
   }
   if (act === 'install' && installPrompt) {
     installPrompt.prompt();
-    await installPrompt.userChoice.catch(() => {});
+    const choice = await installPrompt.userChoice.catch(() => null);
+    track('install_prompt', { source: choice?.outcome || 'unknown' });
     installPrompt = null;
     render();
   }
@@ -303,9 +323,11 @@ app.addEventListener('click', async (ev) => {
     a.href = URL.createObjectURL(blob);
     a.download = `pushups-${dateKey()}.json`;
     a.click();
+    track('backup_export');
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   if (act === 'reset' && await confirmSheet('Erase all pushups and settings? This cannot be undone.', 'Erase')) {
+    track('data_reset');
     store.reset();
     tab = 'today';
   }
@@ -331,6 +353,12 @@ app.addEventListener('submit', (ev) => {
     }
     const first = !store.get().onboarded;
     store.updateSettings({ goal: { target, startDate, endDate }, dailyGoal: Math.max(0, Math.round(Number(data.get('dailyGoal')) || 0)) });
+    track('goal_set', {
+      goal_target: target,
+      goal_days: daysBetween(startDate, endDate) + 1,
+      daily_goal: dailyGoalOf(store.get().settings),
+      source: first ? 'onboarding' : 'settings',
+    });
     if (first) store.setOnboarded();
     else toast('Goal saved');
   }
@@ -338,18 +366,24 @@ app.addEventListener('submit', (ev) => {
 
 app.addEventListener('change', async (ev) => {
   const key = ev.target.dataset.setting;
-  if (key) store.updateSettings({ [key]: ev.target.checked });
+  if (key) {
+    store.updateSettings({ [key]: ev.target.checked });
+    track('setting_changed', { source: `${key}_${ev.target.checked ? 'on' : 'off'}` });
+  }
   if (ev.target.dataset.input === 'import') {
     const file = ev.target.files?.[0];
     if (!file) return;
     try {
       store.importJSON(await file.text());
+      track('backup_import', { count: store.get().entries.length });
       toast('Backup imported');
     } catch (err) {
       toast(esc(err.message || 'Import failed'));
     }
   }
 });
+
+window.addEventListener('appinstalled', () => track('app_installed'));
 
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -368,6 +402,12 @@ document.addEventListener('visibilitychange', () => {
 
 store.subscribe(render);
 render();
+
+// One-time context per launch: installed app vs browser, and which screen opened.
+track('app_open', {
+  source: matchMedia('(display-mode: standalone)').matches || navigator.standalone ? 'installed' : 'browser',
+  tab: store.get().onboarded ? 'today' : 'onboarding',
+});
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
