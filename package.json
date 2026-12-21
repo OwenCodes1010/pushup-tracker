@@ -1,0 +1,27 @@
+{
+  "name": "pushup-tracker",
+  "version": "1.0.0",
+  "scripts": {
+    "predev": "node scripts/copy-wasm.mjs",
+    "dev": "vite",
+    "prephone": "node scripts/copy-wasm.mjs",
+    "phone": "vite --mode phone",
+    "prebuild": "node scripts/copy-wasm.mjs",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "icons": "node scripts/icons.mjs"
+  },
+  "description": "Pushup tracker PWA with camera rep counting",
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.5.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "sharp": "^0.35.6",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "private": true,
+  "type": "module"
+}
