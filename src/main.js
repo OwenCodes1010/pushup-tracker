@@ -341,7 +341,6 @@ function eventCard(today) {
       : `Ended ${ends} · final standings`;
   return `
     <section class="event-card ${left < 1 ? 'over' : ''}">
-      <span class="event-icon">🤠</span>
       <div><div class="event-kicker">Event</div><b class="event-name">${EVENT.name}</b>
         <div class="event-status">${status}</div></div>
     </section>`;
