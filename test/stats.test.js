@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pace, streak, daysBetween, addDays, autoDailyGoal, lastNDays } from '../src/stats.js';
+import { pace, streak, daysBetween, addDays, autoDailyGoal, lastNDays, paceHints, parseHHMM } from '../src/stats.js';
 
 const e = (date, count) => ({ id: date + count, date, count });
 const goal = { target: 1000, startDate: '2026-01-01', endDate: '2026-01-10' }; // 10 days, 100/day
@@ -54,5 +54,41 @@ describe('lastNDays', () => {
   it('fills zero days', () => {
     const days = lastNDays([e('2026-01-02', 5)], 3, '2026-01-03');
     expect(days.map((d) => d.count)).toEqual([0, 5, 0]);
+  });
+});
+
+describe('paceHints', () => {
+  const base = { wake: parseHHMM('07:00'), bed: parseHHMM('22:00'), intervals: [60, 120], sets: [25] };
+
+  it('splits remaining reps over hours left', () => {
+    const h = paceHints({ ...base, remaining: 60, now: parseHHMM('16:00') }); // 6h left
+    expect(h.minutesLeft).toBe(360);
+    expect(h.items.map((i) => [i.value, i.label])).toEqual([[10, 'every hour'], [20, 'every 2 hrs'], [3, 'sets of 25']]);
+  });
+
+  it('rounds up partial slots', () => {
+    const h = paceHints({ ...base, remaining: 50, now: parseHHMM('19:30') }); // 2.5h -> 3 hourly slots
+    expect(h.items[0]).toMatchObject({ value: 17, detail: '3×' });
+  });
+
+  it('uses the whole day before wake time', () => {
+    const h = paceHints({ ...base, remaining: 30, now: parseHHMM('05:00') });
+    expect(h.minutesLeft).toBe(15 * 60);
+    expect(h.beforeWake).toBe(true);
+  });
+
+  it('handles bedtime after midnight', () => {
+    const h = paceHints({ ...base, bed: parseHHMM('01:00'), remaining: 20, now: parseHHMM('00:00') });
+    expect(h.minutesLeft).toBe(60);
+  });
+
+  it('after bedtime only sets remain', () => {
+    const h = paceHints({ ...base, remaining: 40, now: parseHHMM('23:00') });
+    expect(h.minutesLeft).toBe(0);
+    expect(h.items.map((i) => i.label)).toEqual(['sets of 25']);
+  });
+
+  it('nothing when done', () => {
+    expect(paceHints({ ...base, remaining: 0, now: 600 }).items).toEqual([]);
   });
 });

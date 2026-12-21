@@ -19,6 +19,8 @@ function defaults() {
       voice: true,
       beep: true,
       sfx: true,
+      // Daily goal hints: interval minutes and set sizes to show, plus your waking hours.
+      hints: { show: true, intervals: [60, 120], sets: [25], wake: '07:00', bed: '22:00' },
     },
     onboarded: false,
   };

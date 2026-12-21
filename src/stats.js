@@ -111,3 +111,34 @@ export function lastNDays(entries, n, today = dateKey()) {
   }
   return out;
 }
+
+export function parseHHMM(s) {
+  const [h, m] = String(s || '0:0').split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+// Splits today's remaining reps over the time left in your day.
+// now/wake/bed are minutes since midnight; bed may be after midnight (e.g. 01:00).
+export function paceHints({ remaining, now, wake, bed, intervals = [], sets = [] }) {
+  let bedM = bed;
+  if (bedM <= wake) bedM += 1440;
+  let nowM = now;
+  if (nowM < wake && bedM > 1440 && nowM + 1440 < bedM) nowM += 1440; // past midnight, before a late bedtime
+  const start = Math.max(nowM, wake);
+  const minutesLeft = Math.max(0, bedM - start);
+  const items = [];
+  if (remaining > 0) {
+    if (minutesLeft > 0) {
+      for (const m of [...intervals].sort((a, b) => a - b)) {
+        const slots = Math.max(1, Math.ceil(minutesLeft / m));
+        const label = m < 60 ? `every ${m} min` : m === 60 ? 'every hour' : `every ${m / 60} hrs`;
+        items.push({ value: Math.ceil(remaining / slots), label, detail: `${slots}×` });
+      }
+    }
+    for (const s of [...sets].sort((a, b) => a - b)) {
+      const count = Math.ceil(remaining / s);
+      items.push({ value: count, label: `set${count === 1 ? '' : 's'} of ${s}`, detail: '' });
+    }
+  }
+  return { remaining, minutesLeft, beforeWake: nowM < wake, items };
+}

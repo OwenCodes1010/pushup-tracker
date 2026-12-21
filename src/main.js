@@ -1,6 +1,6 @@
 import './style.css';
 import { store } from './store.js';
-import { dateKey, pace, streak, bestDay, lastNDays, dailyGoalOf, autoDailyGoal, totalsByDay } from './stats.js';
+import { dateKey, pace, streak, bestDay, lastNDays, dailyGoalOf, autoDailyGoal, totalsByDay, paceHints, parseHHMM } from './stats.js';
 import { burst, floatText, sfx, haptic, celebrate, countUp, shake, setFx } from './fx.js';
 
 const app = document.getElementById('app');
@@ -33,7 +33,55 @@ function fmtTime(iso) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
+function fmtClock(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+}
+
+function fmtDuration(min) {
+  const h = Math.floor(min / 60);
+  const m = Math.round(min % 60);
+  return h && m ? `${h}h ${m}m` : h ? `${h}h` : `${m}m`;
+}
+
 // ---------- Views ----------
+
+// "N left today" plus per-interval and set-size splits. Refreshed every minute.
+function hintsInner(state) {
+  const { settings, entries } = state;
+  const h = settings.hints;
+  const today = dateKey();
+  const done = entries.reduce((s, e) => s + (e.date === today ? e.count : 0), 0);
+  const remaining = Math.max(0, dailyGoalOf(settings) - done);
+  if (remaining === 0) {
+    return `<div class="hints-head"><span><b>Daily goal done</b> ✅</span><span class="muted small">Extra reps are a bonus</span></div>`;
+  }
+  const now = new Date();
+  const r = paceHints({
+    remaining,
+    now: now.getHours() * 60 + now.getMinutes(),
+    wake: parseHHMM(h.wake),
+    bed: parseHHMM(h.bed),
+    intervals: h.intervals,
+    sets: h.sets,
+  });
+  const time = r.minutesLeft <= 0
+    ? `Past ${fmtClock(h.bed)}. Finish strong!`
+    : r.beforeWake
+      ? `${fmtDuration(r.minutesLeft)} in your day`
+      : `${fmtDuration(r.minutesLeft)} until ${fmtClock(h.bed)}`;
+  const items = r.items.length ? r.items : [{ value: remaining, label: 'right now', detail: '' }];
+  return `
+    <div class="hints-head"><span><b>${fmt(remaining)}</b> left today</span><span class="muted small">${time}</span></div>
+    <div class="hint-row">
+      ${items.map((i) => `
+        <div class="hint">
+          <span class="hint-v">${fmt(i.value)}</span>
+          <span class="hint-l">${i.label}</span>
+          ${i.detail ? `<span class="hint-d">${i.detail}</span>` : ''}
+        </div>`).join('')}
+    </div>`;
+}
 
 // Renders at the previously shown value; render() then animates to `value`.
 function ring(value, goal) {
@@ -105,6 +153,7 @@ function todayView(state) {
       ${days > 0 ? `<span class="streak ${days >= 7 ? 'hot' : ''}"><span class="flame">🔥</span>${days}</span>` : ''}
     </header>
     ${ring(p.todayCount, daily)}
+    ${settings.hints.show ? `<section class="hints" data-hints>${hintsInner(state)}</section>` : ''}
     ${paceCard(p, settings.goal)}
     <section class="quick">
       ${[5, 25, 50, 100].map((n) => `<button class="btn quick-btn" data-act="add" data-n="${n}">+${n}</button>`).join('')}
@@ -198,6 +247,27 @@ function settingsView(state) {
     <header class="top"><h1>Settings</h1></header>
     <h2 class="section-title">Goal</h2>
     ${goalForm(settings, 'Save goal')}
+    <h2 class="section-title">Daily goal hints</h2>
+    <section class="card stack">
+      <label class="toggle"><span>Show hints on Today</span><input type="checkbox" data-hint="show" ${settings.hints.show ? 'checked' : ''} /></label>
+      <div class="field-label">Split what's left</div>
+      <div class="chips">
+        ${[[30, '30 min'], [60, '1 hr'], [120, '2 hrs'], [180, '3 hrs'], [240, '4 hrs']].map(([v, label]) => `
+          <label class="chip-toggle"><input type="checkbox" data-hint="interval" value="${v}" ${settings.hints.intervals.includes(v) ? 'checked' : ''} /><span>${label}</span></label>`).join('')}
+      </div>
+      <div class="field-label">Sets of</div>
+      <div class="chips">
+        ${[10, 15, 20, 25, 50].map((v) => `
+          <label class="chip-toggle"><input type="checkbox" data-hint="set" value="${v}" ${settings.hints.sets.includes(v) ? 'checked' : ''} /><span>${v}</span></label>`).join('')}
+      </div>
+      <div class="form">
+        <div class="two">
+          <label>Day starts<input type="time" data-hint="wake" value="${settings.hints.wake}" /></label>
+          <label>Day ends<input type="time" data-hint="bed" value="${settings.hints.bed}" /></label>
+        </div>
+      </div>
+      <div class="muted small">Hints spread your remaining reps over the time left until your day ends.</div>
+    </section>
     <h2 class="section-title">Sound & effects</h2>
     <section class="card">
       <label class="toggle"><span>Sound effects</span><input type="checkbox" data-setting="sfx" ${settings.sfx ? 'checked' : ''} /></label>
@@ -470,6 +540,19 @@ app.addEventListener('submit', (ev) => {
 app.addEventListener('change', async (ev) => {
   const key = ev.target.dataset.setting;
   if (key) store.updateSettings({ [key]: ev.target.checked });
+  const hintKey = ev.target.dataset.hint;
+  if (hintKey) {
+    const h = { ...store.get().settings.hints };
+    if (hintKey === 'show') h.show = ev.target.checked;
+    if (hintKey === 'interval' || hintKey === 'set') {
+      const field = hintKey === 'interval' ? 'intervals' : 'sets';
+      const v = Number(ev.target.value);
+      h[field] = ev.target.checked ? [...new Set([...h[field], v])] : h[field].filter((x) => x !== v);
+    }
+    if ((hintKey === 'wake' || hintKey === 'bed') && ev.target.value) h[hintKey] = ev.target.value;
+    haptic(6);
+    store.updateSettings({ hints: h });
+  }
   if (ev.target.dataset.input === 'import') {
     const file = ev.target.files?.[0];
     if (!file) return;
@@ -488,8 +571,20 @@ window.addEventListener('beforeinstallprompt', (e) => {
   if (tab === 'settings') render();
 });
 
+// Keep hints current as time passes, without a full re-render (keeps typed input intact).
+function refreshHints() {
+  const el = app.querySelector('[data-hints]');
+  if (el) el.innerHTML = hintsInner(store.get());
+}
+setInterval(() => {
+  if (document.visibilityState === 'visible') refreshHints();
+}, 60000);
+
 // Re-render when the day rolls over while the app stays open.
 let lastDay = dateKey();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') refreshHints();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && dateKey() !== lastDay) {
     lastDay = dateKey();
