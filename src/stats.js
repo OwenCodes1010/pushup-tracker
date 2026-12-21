@@ -142,3 +142,32 @@ export function paceHints({ remaining, now, wake, bed, intervals = [], sets = []
   }
   return { remaining, minutesLeft, beforeWake: nowM < wake, items };
 }
+
+// Monday of the week containing `key`.
+export function weekStart(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  const dow = new Date(y, m - 1, d).getDay();
+  return addDays(key, -((dow + 6) % 7));
+}
+
+// This week so far vs. last week up to the same weekday, plus last week's full total.
+export function weekCompare(entries, today = dateKey()) {
+  const byDay = totalsByDay(entries);
+  const mon = weekStart(today);
+  const lastMon = addDays(mon, -7);
+  const thisWeek = sumRange(byDay, mon, today);
+  const lastSoFar = sumRange(byDay, lastMon, addDays(today, -7));
+  const lastWeek = sumRange(byDay, lastMon, addDays(mon, -1));
+  let best = { date: null, count: 0 };
+  for (let d = mon; d <= today; d = addDays(d, 1)) {
+    const n = byDay.get(d) || 0;
+    if (n > best.count) best = { date: d, count: n };
+  }
+  return {
+    thisWeek,
+    lastSoFar,
+    lastWeek,
+    change: lastSoFar > 0 ? ((thisWeek - lastSoFar) / lastSoFar) * 100 : null,
+    best,
+  };
+}

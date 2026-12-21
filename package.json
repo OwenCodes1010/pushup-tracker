@@ -14,7 +14,8 @@
   },
   "description": "Pushup tracker PWA with camera rep counting",
   "dependencies": {
-    "@mediapipe/tasks-vision": "^1.5.0"
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "firebase": "^13.5.1"
   },
   "devDependencies": {
     "@vitejs/plugin-basic-ssl": "^2.3.0",

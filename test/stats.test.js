@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { pace, streak, daysBetween, addDays, autoDailyGoal, lastNDays, paceHints, parseHHMM } from '../src/stats.js';
+import { pace, streak, daysBetween, addDays, autoDailyGoal, lastNDays, paceHints, parseHHMM, weekCompare } from '../src/stats.js';
 
 const e = (date, count) => ({ id: date + count, date, count });
 const goal = { target: 1000, startDate: '2026-01-01', endDate: '2026-01-10' }; // 10 days, 100/day
@@ -90,5 +90,20 @@ describe('paceHints', () => {
 
   it('nothing when done', () => {
     expect(paceHints({ ...base, remaining: 0, now: 600 }).items).toEqual([]);
+  });
+});
+
+describe('weekCompare', () => {
+  it('compares to the same point last week', () => {
+    // 2026-12-16 is a Wednesday
+    const w = weekCompare([
+      e('2026-12-14', 50), e('2026-12-16', 70), // this week
+      e('2026-12-07', 40), e('2026-12-09', 20), e('2026-12-12', 100), // last week
+    ], '2026-12-16');
+    expect(w.thisWeek).toBe(120);
+    expect(w.lastSoFar).toBe(60);
+    expect(w.lastWeek).toBe(160);
+    expect(w.change).toBe(100);
+    expect(w.best).toEqual({ date: '2026-12-16', count: 70 });
   });
 });

@@ -219,9 +219,26 @@ export function sfx(kind, amount = 0) {
 
 // ---------- Celebration popup ----------
 
+// Popups queue up so several wins in one log each get their moment.
+const queue = [];
+
 // level: 'medium' (daily goal, PB, quarter goal) or 'big' (milestone, goal complete)
-export function celebrate({ icon, title, subtitle = '', level = 'medium', sound = 'goal' }) {
-  document.querySelector('.celebrate')?.remove();
+export function celebrate(opts) {
+  queue.push(opts);
+  if (queue.length === 1) showNext();
+}
+
+function showNext() {
+  const opts = queue[0];
+  if (!opts) return;
+  const done = () => {
+    queue.shift();
+    setTimeout(showNext, 300);
+  };
+  showCelebration(opts, done);
+}
+
+function showCelebration({ icon, title, subtitle = '', level = 'medium', sound = 'goal' }, onDone) {
   const el = document.createElement('div');
   el.className = `celebrate ${level}`;
   el.innerHTML = `
@@ -231,14 +248,20 @@ export function celebrate({ icon, title, subtitle = '', level = 'medium', sound 
       ${subtitle ? `<div class="celebrate-sub">${subtitle}</div>` : ''}
       <button class="btn primary">Let's go</button>
     </div>`;
+  let closed = false;
   const close = () => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
     el.classList.add('out');
-    setTimeout(() => el.remove(), 250);
+    setTimeout(() => {
+      el.remove();
+      onDone();
+    }, 250);
   };
   el.addEventListener('click', close);
   document.body.appendChild(el);
   const timer = setTimeout(close, level === 'big' ? 5000 : 3200);
-  el.addEventListener('click', () => clearTimeout(timer), { once: true });
 
   if (level === 'big') {
     sfx('milestone');
@@ -250,4 +273,51 @@ export function celebrate({ icon, title, subtitle = '', level = 'medium', sound 
     haptic([30, 50, 60]);
     cannons(0.6);
   }
+}
+
+// ---------- Achievement banner ----------
+
+const badges = [];
+
+// Slides in from the top; queued so multiple unlocks show one after another.
+export function badge(icon, title, sub = 'Achievement unlocked') {
+  badges.push({ icon, title, sub });
+  if (badges.length === 1) nextBadge();
+}
+
+function nextBadge() {
+  const b = badges[0];
+  if (!b) return;
+  const el = document.createElement('div');
+  el.className = 'badge-banner';
+  el.innerHTML = `<span class="badge-icon">${b.icon}</span><span><small>${b.sub}</small><b>${b.title}</b></span>`;
+  document.body.appendChild(el);
+  sfx('pb');
+  haptic([20, 30, 20]);
+  setTimeout(() => {
+    const r = el.getBoundingClientRect();
+    burst(r.left + 30, r.top + r.height / 2, { count: 26, power: 6, colors: ['#ffd166', '#ff9a3c', '#ffffff'] });
+  }, 250);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => {
+      el.remove();
+      badges.shift();
+      nextBadge();
+    }, 300);
+  }, 2600);
+}
+
+// ---------- Timer beeps (functional, ignore the sound-effects toggle) ----------
+
+export function beep(kind = 'tick') {
+  const a = ac();
+  if (!a) return;
+  const t = a.currentTime + 0.01;
+  if (kind === 'tick') tone(a, 660, t, 0.12, { type: 'square', vol: 0.12 });
+  if (kind === 'go') {
+    tone(a, 880, t, 0.1, { type: 'square', vol: 0.14 });
+    tone(a, 1320, t + 0.1, 0.35, { type: 'square', vol: 0.14 });
+  }
+  if (kind === 'done') [523, 659, 784, 1047].forEach((f, i) => tone(a, f, t + i * 0.12, 0.3, { type: 'triangle', vol: 0.2 }));
 }

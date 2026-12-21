@@ -12,7 +12,8 @@ function defaultGoal() {
 
 function defaults() {
   return {
-    entries: [], // { id, date, time, count, source: 'quick' | 'custom' | 'camera' }
+    // { id, date, time, count, source: 'quick' | 'custom' | 'camera' | 'timer', setSize?, backfill? }
+    entries: [],
     settings: {
       goal: defaultGoal(),
       dailyGoal: 0, // 0 = auto from goal
@@ -21,7 +22,12 @@ function defaults() {
       sfx: true,
       // Daily goal hints: interval minutes and set sizes to show, plus your waking hours.
       hints: { show: true, intervals: [60, 120], sets: [25], wake: '07:00', bed: '22:00' },
+      timer: { reps: 10, interval: 60, rounds: 10 },
     },
+    achievements: {}, // id -> date unlocked
+    lastBackup: null, // ISO time of last export
+    backupSnoozeUntil: null,
+    board: { joined: false, name: '', avatar: '💪' },
     onboarded: false,
   };
 }
@@ -29,13 +35,20 @@ function defaults() {
 let state = load();
 const listeners = new Set();
 
+function merge(d, parsed) {
+  return {
+    ...d,
+    ...parsed,
+    settings: { ...d.settings, ...parsed.settings, goal: { ...d.settings.goal, ...parsed.settings?.goal } },
+    board: { ...d.board, ...parsed.board },
+    achievements: { ...parsed.achievements },
+  };
+}
+
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return defaults();
-    const parsed = JSON.parse(raw);
-    const d = defaults();
-    return { ...d, ...parsed, settings: { ...d.settings, ...parsed.settings, goal: { ...d.settings.goal, ...parsed.settings?.goal } } };
+    return raw ? merge(defaults(), JSON.parse(raw)) : defaults();
   } catch {
     return defaults();
   }
@@ -56,10 +69,18 @@ export const store = {
     listeners.add(fn);
     return () => listeners.delete(fn);
   },
-  addReps(count, source = 'quick') {
+  // `date` logs to a past day (marked backfill). `setSize` is reps per round for timer workouts.
+  addReps(count, source = 'quick', { date, setSize } = {}) {
     if (!Number.isFinite(count) || count === 0) return null;
     const now = new Date();
-    const entry = { id: crypto.randomUUID?.() || String(now.getTime()), date: dateKey(now), time: now.toISOString(), count: Math.round(count), source };
+    const today = dateKey(now);
+    const day = date || today;
+    const backfill = day !== today;
+    const [y, m, d] = day.split('-').map(Number);
+    const time = backfill ? new Date(y, m - 1, d, 12).toISOString() : now.toISOString();
+    const entry = { id: crypto.randomUUID?.() || String(now.getTime() + Math.random()), date: day, time, count: Math.round(count), source };
+    if (setSize) entry.setSize = setSize;
+    if (backfill) entry.backfill = true;
     state.entries.push(entry);
     save();
     return entry;
@@ -83,22 +104,40 @@ export const store = {
     state.settings = { ...state.settings, ...patch, goal: { ...state.settings.goal, ...patch.goal } };
     save();
   },
+  unlock(ids) {
+    const today = dateKey();
+    for (const id of ids) state.achievements[id] ||= today;
+    save();
+  },
+  markBackup() {
+    state.lastBackup = new Date().toISOString();
+    save();
+  },
+  snoozeBackup(days) {
+    state.backupSnoozeUntil = new Date(Date.now() + days * 86400000).toISOString();
+    save();
+  },
+  updateBoard(patch) {
+    state.board = { ...state.board, ...patch };
+    save();
+  },
   setOnboarded() {
     state.onboarded = true;
     save();
   },
   exportJSON() {
-    return JSON.stringify({ app: 'pushup-tracker', version: 1, ...state }, null, 2);
+    const { board, ...rest } = state;
+    return JSON.stringify({ app: 'pushup-tracker', version: 2, ...rest }, null, 2);
   },
   importJSON(text) {
     const data = JSON.parse(text);
     if (!Array.isArray(data.entries)) throw new Error('Not a Pushup Tracker backup');
-    const d = defaults();
-    state = { ...d, entries: data.entries, settings: { ...d.settings, ...data.settings, goal: { ...d.settings.goal, ...data.settings?.goal } }, onboarded: true };
+    // Keep this phone's leaderboard identity; everything else comes from the backup.
+    state = { ...merge(defaults(), data), board: state.board, onboarded: true };
     save();
   },
   reset() {
-    state = defaults();
+    state = { ...defaults(), board: { ...defaults().board } };
     save();
   },
 };
