@@ -358,6 +358,7 @@ function boardView(state) {
     .map((p) => ({ ...p, value: periodValue(p, boardState.period, today), isMe: p === me }))
     .sort((a, b) => b.value - a.value || b.isMe - a.isMe);
   const myRank = ranked.findIndex((p) => p.isMe);
+  me.value = ranked[myRank].value;
   const above = ranked[myRank - 1];
   const below = ranked[myRank + 1];
   const summary = !boardState.players
