@@ -1,7 +1,6 @@
 // Camera rep counting. Lazy-loaded so the main app stays small.
 import { PoseLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import { RepCounter } from './counter.js';
-import { track } from './analytics.js';
 
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [24, 26], [25, 27], [26, 28]];
 const JOINTS = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
@@ -70,7 +69,6 @@ export function openCamera({ settings, onSave }) {
   let lastReps = 0;
   let wakeLock = null;
   let audio = null;
-  const openedAt = performance.now();
 
   try {
     audio = new (window.AudioContext || window.webkitAudioContext)();
@@ -176,15 +174,7 @@ export function openCamera({ settings, onSave }) {
     raf = requestAnimationFrame(() => loop(landmarker));
   }
 
-  function close(saved = false) {
-    if (!running) return;
-    track('camera_session', {
-      count: total(),
-      saved,
-      mode: counter.mode,
-      duration_sec: Math.round((performance.now() - openedAt) / 1000),
-      source: adjust ? 'adjusted' : 'auto',
-    });
+  function close() {
     running = false;
     cancelAnimationFrame(raf);
     stream?.getTracks().forEach((t) => t.stop());
@@ -209,7 +199,7 @@ export function openCamera({ settings, onSave }) {
     if (act === 'minus' && total() > 0) { adjust--; renderCount(); }
     if (act === 'save') {
       const n = total();
-      close(n > 0);
+      close();
       if (n > 0) onSave(n);
     }
     if (act === 'flip') {
@@ -234,7 +224,6 @@ export function openCamera({ settings, onSave }) {
       if (!running) return;
       const denied = err?.name === 'NotAllowedError';
       $('mode').textContent = 'Error';
-      track('camera_error', { source: denied ? 'permission_denied' : (err?.name || 'unknown') });
       $('msg').textContent = denied ? 'Camera permission denied. Allow camera access in your browser settings.' : (err?.message || 'Could not start camera');
     }
   })();
