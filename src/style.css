@@ -518,6 +518,19 @@ button.col { background: none; border: 0; padding: 0; color: inherit; font: inhe
 .segmented { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 4px; gap: 4px; }
 .segmented button { background: none; border: 0; color: var(--muted); font: inherit; font-weight: 700; font-size: 14px; padding: 9px 0; border-radius: 10px; cursor: pointer; transition: all 0.15s; }
 .segmented button.on { background: var(--accent); color: #1a0d05; }
+.event-card {
+  display: flex; align-items: center; gap: 14px;
+  padding: 14px 16px; border-radius: var(--radius);
+  background: linear-gradient(135deg, rgba(255, 107, 44, 0.28), rgba(255, 209, 102, 0.1));
+  border: 1px solid rgba(255, 154, 60, 0.55);
+  box-shadow: 0 8px 30px rgba(255, 107, 44, 0.18);
+}
+.event-card.over { filter: saturate(0.4); }
+.event-icon { font-size: 38px; line-height: 1; }
+.event-kicker { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #ffd166; }
+.event-name { font-size: 19px; display: block; line-height: 1.2; }
+.event-status { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.event-status b { color: var(--text); }
 .board-summary { display: block; font-size: 16px; text-align: center; line-height: 1.5; }
 .board-row { gap: 12px; }
 .board-row .rank { width: 28px; text-align: center; font-weight: 800; color: var(--muted); font-size: 16px; }

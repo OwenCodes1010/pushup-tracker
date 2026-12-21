@@ -1,7 +1,7 @@
 import './style.css';
 import { store } from './store.js';
 import {
-  dateKey, addDays, pace, streak, bestDay, lastNDays, dailyGoalOf, autoDailyGoal, totalsByDay,
+  dateKey, addDays, daysBetween, pace, streak, bestDay, lastNDays, dailyGoalOf, autoDailyGoal, totalsByDay,
   paceHints, parseHHMM, weekCompare, weekStart,
 } from './stats.js';
 import { metrics, setSizeOf } from './achievements.js';
@@ -330,15 +330,33 @@ function periodValue(player, period, today) {
   return sum;
 }
 
+// The event this leaderboard is for.
+const EVENT = { name: 'Outlaws Pushup Challenge', end: '2027-01-03' };
+
+function eventCard(today) {
+  const left = daysBetween(today, EVENT.end) + 1;
+  const ends = fmtDate(EVENT.end, { weekday: 'short', month: 'short', day: 'numeric' });
+  const status = left > 1 ? `<b>${left}</b> days left · ends ${ends}`
+    : left === 1 ? '<b>Final day!</b> Ends tonight'
+      : `Ended ${ends} · final standings`;
+  return `
+    <section class="event-card ${left < 1 ? 'over' : ''}">
+      <span class="event-icon">🤠</span>
+      <div><div class="event-kicker">Event</div><b class="event-name">${EVENT.name}</b>
+        <div class="event-status">${status}</div></div>
+    </section>`;
+}
+
 function boardView(state) {
-  const head = `<header class="top"><h1>Leaderboard</h1>${state.board.joined ? `<button class="link" data-act="board-refresh">${boardState.loading ? 'Loading…' : 'Refresh'}</button>` : ''}</header>`;
+  const head = `<header class="top"><h1>Leaderboard</h1>${state.board.joined ? `<button class="link" data-act="board-refresh">${boardState.loading ? 'Loading…' : 'Refresh'}</button>` : ''}</header>
+    ${eventCard(dateKey())}`;
   if (!firebaseConfig) {
     return `${head}<section class="card center"><div class="celebrate-icon">🏗️</div><b>Leaderboard is being set up</b><div class="muted small">Check back soon.</div></section>`;
   }
   if (!state.board.joined) {
     return `${head}
       <form class="card form join" data-form="join">
-        <div class="center"><div class="celebrate-icon">🏆</div><b>Compete with your team</b>
+        <div class="center"><div class="celebrate-icon">🏆</div><b>Join the ${EVENT.name}</b>
           <div class="muted small">See who's putting in the most reps today, this week, this month and all-time.</div></div>
         ${profileFields(state.board, 'Your name')}
         <button class="btn primary" type="submit">Join leaderboard</button>
