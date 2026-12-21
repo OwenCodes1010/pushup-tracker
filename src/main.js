@@ -4,8 +4,8 @@ import {
   dateKey, addDays, pace, streak, bestDay, lastNDays, dailyGoalOf, autoDailyGoal, totalsByDay,
   paceHints, parseHHMM, weekCompare, weekStart,
 } from './stats.js';
-import { LEVELS, levelFor, metrics, evaluate, setSizeOf } from './achievements.js';
-import { burst, floatText, sfx, haptic, celebrate, countUp, shake, setFx, badge } from './fx.js';
+import { metrics, setSizeOf } from './achievements.js';
+import { burst, floatText, sfx, haptic, celebrate, countUp, shake, setFx } from './fx.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const app = document.getElementById('app');
@@ -30,7 +30,14 @@ const ICONS = {
 };
 
 const SOURCE = { quick: 'Quick', custom: 'Manual', camera: 'Camera', timer: 'Timer' };
-const AVATARS = ['💪', '🔥', '🦍', '🐻', '🦅', '🐺', '🦈', '⚡', '🚀', '👑', '🐢', '🤖'];
+const AVATAR_GROUPS = [
+  ['Power', ['💪', '🔥', '⚡', '💥', '🏋️', '🥊', '🏆', '👑', '🚀', '💯', '⭐', '🎯', '💎', '🛡️', '⚔️', '🪓']],
+  ['Animals', ['🦍', '🐻', '🦅', '🐺', '🦈', '🦁', '🐯', '🐂', '🦏', '🐊', '🐍', '🦖', '🐉', '🐢', '🦘', '🐗', '🐼', '🦊', '🐸', '🐙']],
+  ['Faces', ['😎', '🤠', '🥷', '🤖', '👽', '👻', '💀', '😈', '🤡', '🧙', '🦸', '🧛']],
+  ['Sports', ['⚽', '🏀', '🏈', '⚾', '🎾', '🏐', '🏒', '⛳', '🚴', '🏃', '🧗', '🏄']],
+  ['Fun', ['🍕', '🍔', '🌮', '🍩', '🥑', '🍗', '🌶️', '☕', '🌊', '⛰️', '🌋', '☀️', '🌙', '❄️', '🎸', '🎮']],
+];
+const AVATARS = AVATAR_GROUPS.flatMap(([, list]) => list);
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fmt = (n) => Math.round(n).toLocaleString();
@@ -154,19 +161,6 @@ function paceCard(p, goal) {
     </section>`;
 }
 
-function levelStrip(total) {
-  const lv = levelFor(total);
-  return `
-    <button class="level-strip" data-act="levels">
-      <span class="level-icon">${lv.icon}</span>
-      <span class="level-info">
-        <span class="level-name">Lv ${lv.number} · ${lv.name}</span>
-        <span class="level-bar"><i style="width:${Math.round(lv.progress * 100)}%"></i></span>
-      </span>
-      <span class="muted small">${lv.next ? `${fmt(lv.toNext)} to ${lv.next.name}` : 'Max level'}</span>
-    </button>`;
-}
-
 function needsBackup(state) {
   if (!state.entries.length) return false;
   const ref = state.lastBackup || state.entries.reduce((min, e) => (e.time < min ? e.time : min), state.entries[0].time);
@@ -195,7 +189,6 @@ function todayView(state) {
         <div><b>💾 Back up your pushups</b><div class="muted small">Your data only lives on this phone.</div></div>
         <div class="banner-actions"><button class="btn small primary" data-act="export">Back up</button><button class="link" data-act="snooze">Later</button></div>
       </section>` : ''}
-    ${levelStrip(sumAll(entries))}
     ${ring(p.todayCount, daily)}
     ${settings.hints.show ? `<section class="hints" data-hints>${hintsInner(state)}</section>` : ''}
     ${paceCard(p, settings.goal)}
@@ -233,27 +226,6 @@ function weekCard(entries, today) {
       <div class="pace-big">${fmt(w.thisWeek)}</div>
       <div class="muted small">${w.lastSoFar > 0 ? `vs ${fmt(w.lastSoFar)} at this point last week · ` : ''}last week: ${fmt(w.lastWeek)}</div>
       ${w.best.count ? `<div class="muted small">Best day: <b>${fmt(w.best.count)}</b> on ${fmtDate(w.best.date, { weekday: 'long' })}</div>` : ''}
-    </section>`;
-}
-
-function achievementsCard(state, m) {
-  const list = evaluate(m);
-  const done = list.filter((a) => state.achievements[a.id] || a.done).length;
-  return `
-    <section class="card">
-      <div class="list-head"><h2>Achievements</h2><span class="chip ok">${done} / ${list.length}</span></div>
-      <div class="ach-grid">
-        ${list.map((a) => {
-          const got = state.achievements[a.id] || a.done;
-          const pct = Math.min(100, (a.value / a.target) * 100);
-          return `
-            <button class="ach ${got ? 'got' : ''}" data-act="badge" data-id="${a.id}">
-              <span class="ach-icon">${a.icon}</span>
-              <span class="ach-title">${a.title}</span>
-              ${got ? '' : `<span class="ach-bar"><i style="width:${pct}%"></i></span>`}
-            </button>`;
-        }).join('')}
-      </div>
     </section>`;
 }
 
@@ -298,7 +270,6 @@ function statsView(state) {
       </div>
       <div class="muted small">Dashed line = daily goal (${fmt(daily)}). Tap a day to edit it.</div>
     </section>
-    ${achievementsCard(state, m)}
     <section class="card list">
       <div class="list-head"><h2>History</h2><button class="link" data-act="day" data-date="${addDays(today, -1)}">+ Past day</button></div>
       ${history.length ? history.map(([date, count]) => `
@@ -321,7 +292,33 @@ function boardStats(state) {
     if (byDay.get(d)) days[d] = byDay.get(d);
   }
   const total = sumAll(state.entries);
-  return { total, days, level: levelFor(total).number, streak: streak(state.entries, dailyGoalOf(state.settings), today) };
+  // `level` is no longer shown but the Firestore rules still expect the field.
+  return { total, days, level: 1, streak: streak(state.entries, dailyGoalOf(state.settings), today) };
+}
+
+// Name, avatar grid and custom emoji/initials. Used by the join form and Settings.
+function profileFields(board, placeholder) {
+  const custom = AVATARS.includes(board.avatar) ? '' : board.avatar;
+  return `
+    <label>Display name<input name="name" maxlength="20" required ${placeholder ? `placeholder="${placeholder}"` : ''} value="${esc(board.name)}" autocomplete="nickname" /></label>
+    <div class="field-label">Avatar</div>
+    <div class="avatar-picker">
+      ${AVATAR_GROUPS.map(([group, list]) => `
+        <div class="avatar-group">${group}</div>
+        <div class="avatar-grid">${list.map((a) => `
+          <label class="avatar-opt"><input type="radio" name="avatar" value="${a}" ${a === board.avatar ? 'checked' : ''} /><span>${a}</span></label>`).join('')}</div>`).join('')}
+    </div>
+    <label>Or use your own <span class="muted small">(any emoji or 1–2 letters)</span>
+      <input name="avatarCustom" maxlength="8" placeholder="e.g. 🦄 or OS" value="${esc(custom)}" autocomplete="off" /></label>`;
+}
+
+// Custom avatar: at most 2 characters and 8 bytes (the Firestore rule limit).
+function customAvatar(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return '';
+  const chars = typeof Intl.Segmenter === 'function' ? [...new Intl.Segmenter().segment(v)].length : [...v].length;
+  if (chars > 2 || new TextEncoder().encode(v).length > 8) return null;
+  return /^[a-z]+$/i.test(v) ? v.toUpperCase() : v;
 }
 
 function periodValue(player, period, today) {
@@ -343,10 +340,7 @@ function boardView(state) {
       <form class="card form join" data-form="join">
         <div class="center"><div class="celebrate-icon">🏆</div><b>Compete with your team</b>
           <div class="muted small">See who's putting in the most reps today, this week, this month and all-time.</div></div>
-        <label>Display name<input name="name" maxlength="20" required placeholder="Your name" value="${esc(state.board.name)}" autocomplete="nickname" /></label>
-        <div class="field-label">Avatar</div>
-        <div class="chips">${AVATARS.map((a) => `
-          <label class="chip-toggle avatar"><input type="radio" name="avatar" value="${a}" ${a === state.board.avatar ? 'checked' : ''} /><span>${a}</span></label>`).join('')}</div>
+        ${profileFields(state.board, 'Your name')}
         <button class="btn primary" type="submit">Join leaderboard</button>
         <div class="muted small">Your name, avatar and pushup totals are visible to everyone using the app. You can leave any time in Settings.</div>
       </form>`;
@@ -377,9 +371,9 @@ function boardView(state) {
       ${ranked.map((p, i) => `
         <div class="row board-row ${p.isMe ? 'me' : ''} ${i < 3 && p.value > 0 ? 'top' : ''}">
           <span class="rank">${p.value > 0 ? medal(i) : '–'}</span>
-          <span class="avatar-big">${esc(p.avatar)}</span>
+          <span class="avatar-big ${/^[a-z]+$/i.test(p.avatar) ? 'letters' : ''}">${esc(p.avatar)}</span>
           <span class="board-name">${esc(p.name)}${p.isMe ? ' <span class="muted small">(you)</span>' : ''}
-            <span class="muted small">Lv ${Number(p.level) || 1}${p.streak > 0 ? ` · 🔥 ${Number(p.streak)}` : ''}</span></span>
+            ${p.streak > 0 ? `<span class="muted small">🔥 ${Number(p.streak)} day streak</span>` : ''}</span>
           <span class="row-main right">${fmt(p.value)}</span>
         </div>`).join('')}
     </section>
@@ -475,12 +469,10 @@ function settingsView(state) {
       <h2 class="section-title">Leaderboard</h2>
       ${state.board.joined ? `
         <form class="card form" data-form="profile">
-          <label>Display name<input name="name" maxlength="20" required value="${esc(state.board.name)}" /></label>
-          <div class="chips">${AVATARS.map((a) => `
-            <label class="chip-toggle avatar"><input type="radio" name="avatar" value="${a}" ${a === state.board.avatar ? 'checked' : ''} /><span>${a}</span></label>`).join('')}</div>
+          ${profileFields(state.board)}
           <button class="btn" type="submit">Save profile</button>
           <button class="btn danger-btn" type="button" data-act="board-leave">Leave leaderboard</button>
-        </form>` : '<section class="card"><div class="muted">Join from the <b>Ranks</b> tab to compete with your team.</div></section>'}` : ''}
+        </form>` : '<section class="card"><div class="muted">Join from the <b>Leaderboard</b> tab to compete with your team.</div></section>'}` : ''}
     <h2 class="section-title">Sound & effects</h2>
     <section class="card">
       <label class="toggle"><span>Sound effects</span><input type="checkbox" data-setting="sfx" ${settings.sfx ? 'checked' : ''} /></label>
@@ -529,7 +521,7 @@ function render() {
   app.innerHTML = `
     <main class="view ${enterAnim ? 'enter' : ''}">${views[tab](state)}</main>
     <nav class="tabs">
-      ${[['today', 'Today'], ['stats', 'Progress'], ['board', 'Ranks'], ['settings', 'Settings']].map(([id, label]) => `
+      ${[['today', 'Today'], ['stats', 'Progress'], ['board', 'Leaderboard'], ['settings', 'Settings']].map(([id, label]) => `
         <button class="tab ${tab === id ? 'active' : ''}" data-tab="${id}">${ICONS[id]}<span>${label}</span></button>`).join('')}
     </nav>`;
   enterAnim = false;
@@ -669,23 +661,6 @@ function openDaySheet(date) {
   });
 }
 
-function openLevelsSheet() {
-  const total = sumAll(store.get().entries);
-  const cur = levelFor(total);
-  sheet('levels-sheet', (inner) => {
-    inner.innerHTML = `
-      <div class="sheet-head"><b>Levels</b><button class="icon-btn" data-close aria-label="Close">✕</button></div>
-      <div class="levels">
-        ${LEVELS.map((l, i) => `
-          <div class="level-row ${i < cur.index ? 'past' : i === cur.index ? 'current' : 'locked'}">
-            <span class="level-icon">${l.icon}</span>
-            <span><b>Lv ${i + 1} · ${l.name}</b><span class="muted small">${fmt(l.at)} pushups</span></span>
-            <span class="small">${i <= cur.index ? '✓' : `${fmt(l.at - total)} to go`}</span>
-          </div>`).join('')}
-      </div>`;
-  });
-}
-
 function snapshot() {
   const { entries, settings } = store.get();
   const today = dateKey();
@@ -706,16 +681,6 @@ function snapshot() {
 function originOf(el) {
   const r = (el || app.querySelector('.ring') || app).getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-}
-
-// Unlocks newly earned badges. Silent on startup/import so old progress doesn't spam banners.
-function checkAchievements(silent = false) {
-  const s = store.get();
-  const m = metrics(s.entries, { dailyGoal: dailyGoalOf(s.settings), goal: s.settings.goal });
-  const fresh = evaluate(m).filter((a) => a.done && !s.achievements[a.id]);
-  if (!fresh.length) return;
-  store.unlock(fresh.map((a) => a.id));
-  if (!silent) fresh.forEach((a) => badge(a.icon, a.title));
 }
 
 // Logs reps and plays feedback, scaled to what was achieved.
@@ -741,17 +706,13 @@ function logReps(count, source, origin, { date, setSize } = {}) {
     },
   });
 
-  // Biggest win gets the popup; achievements get their own banners.
+  // Only the biggest win gets the popup.
   const g0 = before.goal;
   const g1 = after.goal;
-  const lv0 = levelFor(before.all);
-  const lv1 = levelFor(after.all);
   const quarter = (p) => Math.floor(p / 25);
   setTimeout(() => {
     if (g1.started && g0.done < g1.target && g1.done >= g1.target) {
       celebrate({ icon: '🏆', title: 'GOAL COMPLETE', subtitle: `${fmt(g1.target)} pushups. Legend.`, level: 'big' });
-    } else if (lv1.index > lv0.index) {
-      celebrate({ icon: lv1.icon, title: `Level ${lv1.number}: ${lv1.name}`, subtitle: lv1.next ? `${fmt(lv1.toNext)} more to ${lv1.next.name}` : 'The highest rank there is.', level: 'big' });
     } else if (Math.floor(before.all / 1000) < Math.floor(after.all / 1000)) {
       celebrate({ icon: '🎉', title: `${fmt(Math.floor(after.all / 1000) * 1000)} pushups`, subtitle: 'All-time milestone unlocked', level: 'big' });
     } else if (g1.started && quarter(g1.percent) > quarter(g0.percent) && quarter(g1.percent) < 4) {
@@ -765,7 +726,6 @@ function logReps(count, source, origin, { date, setSize } = {}) {
     } else if (!backfill && before.biggestSet > 0 && after.biggestSet > before.biggestSet) {
       celebrate({ icon: '🏋️', title: 'Biggest set ever!', subtitle: `${fmt(after.biggestSet)} reps in one set`, sound: 'pb' });
     }
-    checkAchievements();
   }, 250);
 }
 
@@ -801,15 +761,6 @@ app.addEventListener('click', async (ev) => {
     store.removeEntry(el.dataset.id);
   }
   if (act === 'day') openDaySheet(el.dataset.date);
-  if (act === 'levels') openLevelsSheet();
-  if (act === 'badge') {
-    const s = store.get();
-    const a = evaluate(metrics(s.entries, { dailyGoal: dailyGoalOf(s.settings), goal: s.settings.goal })).find((x) => x.id === el.dataset.id);
-    if (a) {
-      const got = s.achievements[a.id] || a.done;
-      toast(`${a.icon} <b>${a.title}</b>: ${a.desc}${got ? '' : ` (${fmt(Math.min(a.value, a.target))}/${fmt(a.target)})`}`);
-    }
-  }
   if (act === 'camera' || act === 'timer') {
     el.disabled = true;
     try {
@@ -894,11 +845,13 @@ app.addEventListener('submit', async (ev) => {
   }
   if (form.dataset.form === 'join' || form.dataset.form === 'profile') {
     const name = String(data.get('name') || '').trim().slice(0, 20);
-    const avatar = AVATARS.includes(data.get('avatar')) ? data.get('avatar') : '💪';
-    if (!name) {
+    const custom = customAvatar(data.get('avatarCustom'));
+    if (!name || custom === null) {
       shake(form);
+      if (custom === null) toast('Custom avatar: one emoji or up to 2 letters');
       return;
     }
+    const avatar = custom || (AVATARS.includes(data.get('avatar')) ? data.get('avatar') : '💪');
     const joining = form.dataset.form === 'join';
     const btn = form.querySelector('button[type="submit"]');
     btn.disabled = true;
@@ -948,6 +901,8 @@ app.addEventListener('submit', async (ev) => {
 app.addEventListener('change', async (ev) => {
   const key = ev.target.dataset.setting;
   if (key) store.updateSettings({ [key]: ev.target.checked });
+  // Picking from the grid replaces a typed custom avatar.
+  if (ev.target.name === 'avatar' && ev.target.form?.avatarCustom) ev.target.form.avatarCustom.value = '';
   const hintKey = ev.target.dataset.hint;
   if (hintKey) {
     const h = { ...store.get().settings.hints };
@@ -966,7 +921,6 @@ app.addEventListener('change', async (ev) => {
     if (!file) return;
     try {
       store.importJSON(await file.text());
-      checkAchievements(true);
       toast('Backup imported');
     } catch (err) {
       toast(esc(err.message || 'Import failed'));
@@ -1016,7 +970,6 @@ store.subscribe(render);
 store.subscribe(scheduleSync);
 render();
 if (store.get().onboarded) {
-  checkAchievements(true);
   protectStorage();
   scheduleSync();
 }
