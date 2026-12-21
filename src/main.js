@@ -446,7 +446,10 @@ function goalForm(settings, submitLabel) {
         <label>Start<input type="date" name="startDate" required value="${g.startDate}" /></label>
         <label>End<input type="date" name="endDate" required value="${g.endDate}" /></label>
       </div>
-      <label>Daily goal <span class="muted small">(blank = auto, ${fmt(autoDailyGoal(g))}/day)</span>
+      ${dateKey() <= EVENT.end ? `
+        <button type="button" class="btn event-goal-btn ${g.endDate === EVENT.end ? 'on' : ''}" data-act="event-goal">
+          ${g.endDate === EVENT.end ? '✓ ' : ''}${EVENT.name} <span class="muted small nowrap">· ends ${fmtDate(EVENT.end, { month: 'short', day: 'numeric' })}</span></button>` : ''}
+      <label>Daily goal <span class="muted small">(blank = auto, <span data-auto>${fmt(autoDailyGoal(g))}</span>/day)</span>
         <input type="number" inputmode="numeric" name="dailyGoal" min="1" value="${settings.dailyGoal || ''}" placeholder="Auto" /></label>
       <button class="btn primary" type="submit">${submitLabel}</button>
     </form>`;
@@ -819,6 +822,16 @@ app.addEventListener('click', async (ev) => {
     boardState.period = el.dataset.p;
     haptic(6);
     render();
+  }
+  if (act === 'event-goal') {
+    // Fill the end date in place so other typed values stay; saved on submit.
+    const f = el.form;
+    f.endDate.value = EVENT.end;
+    el.classList.add('on');
+    el.firstChild.textContent = `✓ ${EVENT.name} `;
+    const auto = f.querySelector('[data-auto]');
+    if (auto) auto.textContent = fmt(autoDailyGoal({ target: Number(f.target.value) || 0, startDate: f.startDate.value, endDate: EVENT.end }));
+    haptic(8);
   }
   if (act === 'board-refresh') loadBoard();
   if (act === 'board-leave' && await confirmSheet('Leave the leaderboard? Your name and totals will be removed for everyone.', 'Leave')) {

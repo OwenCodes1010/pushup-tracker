@@ -525,6 +525,9 @@ button.col { background: none; border: 0; padding: 0; color: inherit; font: inhe
   border: 1px solid rgba(255, 154, 60, 0.55);
   box-shadow: 0 8px 30px rgba(255, 107, 44, 0.18);
 }
+.nowrap { white-space: nowrap; }
+.event-goal-btn {width: 100%; font-weight: 700; border: 1px dashed rgba(255, 154, 60, 0.6); background: rgba(255, 107, 44, 0.08); }
+.event-goal-btn.on { border-style: solid; border-color: var(--accent); background: rgba(255, 107, 44, 0.2); color: var(--accent-2); }
 .event-card.over { filter: saturate(0.4); }
 .event-icon { font-size: 38px; line-height: 1; }
 .event-kicker { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #ffd166; }
